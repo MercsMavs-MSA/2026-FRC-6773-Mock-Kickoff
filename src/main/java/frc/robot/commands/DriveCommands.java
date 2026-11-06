@@ -58,8 +58,8 @@ public class DriveCommands {
         .getTranslation();
   }
 
-  public static Command setDriveState(Drive drive, DriveState driveMode) {
-    return Commands.run(() -> drive.setDriveState(driveMode));
+  public static Command setDriveState(Drive drive, DriveState state) {
+    return Commands.run(() -> drive.setDriveState(state));
   }
 
   /**
@@ -249,6 +249,64 @@ public class DriveCommands {
 
         // Reset PID controller when command starts
         .beforeStarting(() -> angleController.reset(drive.getRotation().getRadians()));
+  }
+
+  private static final double DRIVE_KP = 3.0;
+  private static final double DRIVE_KD = 0.0;
+  private static final double DRIVE_MAX_VELOCITY = 3.0; // m/s
+  private static final double DRIVE_MAX_ACCELERATION = 4.0; // m/s^2
+  private static final double DRIVE_TOLERANCE_METERS = 0.01;
+  private static final double DRIVE_TOLERANCE_RADS = Units.degreesToRadians(0.4);
+
+  /// Basic PID Drive to pos
+  public static Command driveToPosition(Drive drive, Pose2d targetPose) {
+    ProfiledPIDController xController =
+        new ProfiledPIDController(
+            DRIVE_KP,
+            0.0,
+            DRIVE_KD,
+            new TrapezoidProfile.Constraints(DRIVE_MAX_VELOCITY, DRIVE_MAX_ACCELERATION));
+    ProfiledPIDController yController =
+        new ProfiledPIDController(
+            DRIVE_KP,
+            0.0,
+            DRIVE_KD,
+            new TrapezoidProfile.Constraints(DRIVE_MAX_VELOCITY, DRIVE_MAX_ACCELERATION));
+    ProfiledPIDController thetaController =
+        new ProfiledPIDController(
+            ANGLE_KP,
+            0.0,
+            ANGLE_KD,
+            new TrapezoidProfile.Constraints(ANGLE_MAX_VELOCITY, ANGLE_MAX_ACCELERATION));
+    thetaController.enableContinuousInput(-Math.PI, Math.PI);
+
+    xController.setTolerance(DRIVE_TOLERANCE_METERS);
+    yController.setTolerance(DRIVE_TOLERANCE_METERS);
+    thetaController.setTolerance(DRIVE_TOLERANCE_RADS);
+
+    return Commands.run(
+            () -> {
+              Pose2d currentPose = drive.getPose();
+              double vx = xController.calculate(currentPose.getX(), targetPose.getX());
+              double vy = yController.calculate(currentPose.getY(), targetPose.getY());
+              double omega =
+                  thetaController.calculate(
+                      currentPose.getRotation().getRadians(),
+                      targetPose.getRotation().getRadians());
+
+              drive.runVelocity(
+                  ChassisSpeeds.fromFieldRelativeSpeeds(vx, vy, omega, drive.getRotation()));
+            },
+            drive)
+        .beforeStarting(
+            () -> {
+              Pose2d currentPose = drive.getPose();
+              xController.reset(currentPose.getX());
+              yController.reset(currentPose.getY());
+              thetaController.reset(currentPose.getRotation().getRadians());
+            })
+        .until(() -> xController.atGoal() && yController.atGoal() && thetaController.atGoal())
+        .finallyDo(() -> drive.runVelocity(new ChassisSpeeds()));
   }
 
   /**

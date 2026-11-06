@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Reactor Tracker</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: #0a0808;
+  font-family: system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  user-select: none;
+}
+
+#bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  background: #0d1117;
+  border-bottom: 1px solid #1e2530;
+  flex-shrink: 0;
+  height: 26px;
+}
+
+#ip {
+  background: #161b22;
+  border: 1px solid #30363d;
+  color: #c9d1d9;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 0.7rem;
+  width: 108px;
+  outline: none;
+}
+#ip:focus { border-color: #388bfd; }
+
+button {
+  background: #21262d;
+  border: 1px solid #30363d;
+  color: #8b949e;
+  padding: 1px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 0.68rem;
+  line-height: 20px;
+}
+button:hover { background: #2d333b; color: #c9d1d9; }
+#btn-reset { color: #da3633; border-color: #5a1a1a; }
+#btn-reset:hover { background: #200d0d; }
+
+#dot { margin-left: auto; font-size: 11px; color: #444; }
+#dot.on  { color: #3fb950; }
+#dot.err { color: #da3633; }
+
+#reactor { flex: 1; display: block; width: 100%; }
+
+.pocket {
+  cursor: pointer;
+  fill: #130606;
+  stroke: #3d1515;
+  stroke-width: 1.5;
+  transition: fill 0.08s;
+}
+.pocket:hover { stroke: #4d9de0; stroke-width: 2.5; }
+.pocket.scored { fill: #c9900a; stroke: #e3b341; stroke-width: 1.5; }
+.pocket.scored:hover { fill: #e3b341; }
+</style>
+</head>
+<body>
+
+<div id="bar">
+  <input id="ip" type="text" placeholder="10.67.73.2">
+  <button id="btn-connect">Connect</button>
+  <button id="btn-local">Local</button>
+  <button id="btn-reset">Reset</button>
+  <span id="dot">●</span>
+</div>
+
+<svg id="reactor" viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
+</svg>
+
+<script>
+// ── MessagePack ───────────────────────────────────────────────────────────────
+
+function mpEncode(value) {
+  const b = [];
+  enc(value, b);
+  return new Uint8Array(b);
+}
+
+function enc(v, b) {
+  if (Array.isArray(v)) {
+    const n = v.length;
+    if (n <= 15)          b.push(0x90 | n);
+    else if (n <= 0xffff) b.push(0xdc, n >> 8, n & 0xff);
+    else                  b.push(0xdd, (n>>>24)&0xff, (n>>>16)&0xff, (n>>>8)&0xff, n&0xff);
+    for (const x of v) enc(x, b);
+  } else if (typeof v === 'boolean') {
+    b.push(v ? 0xc3 : 0xc2);
+  } else if (typeof v === 'number') {
+    if (v >= 0 && v <= 127)             b.push(v);
+    else if (v >= -32 && v < 0)         b.push(v & 0xff);
+    else if (v >= 0 && v <= 0xff)       b.push(0xcc, v);
+    else if (v >= 0 && v <= 0xffff)     b.push(0xcd, v >> 8, v & 0xff);
+    else if (v >= 0 && v <= 0xffffffff) b.push(0xce, (v>>>24)&0xff, (v>>>16)&0xff, (v>>>8)&0xff, v&0xff);
+    else if (v > 0xffffffff) {
+      const hi = Math.floor(v / 0x100000000) >>> 0;
+      const lo = v >>> 0;
+      b.push(0xcf, (hi>>>24)&0xff,(hi>>>16)&0xff,(hi>>>8)&0xff,hi&0xff,
+                   (lo>>>24)&0xff,(lo>>>16)&0xff,(lo>>>8)&0xff,lo&0xff);
+    }
+    else if (v >= -128)                 b.push(0xd0, v & 0xff);
+    else if (v >= -32768)               b.push(0xd1, (v>>8)&0xff, v&0xff);
+    else                                b.push(0xd2, (v>>24)&0xff, (v>>16)&0xff, (v>>8)&0xff, v&0xff);
+  }
+}
+
+function mpDecode(buf) {
+  const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let o = 0;
+  function rd() {
+    const b = u8[o++];
+    if (b <= 0x7f) return b;
+    if ((b & 0xf0) === 0x90) { const n=b&0x0f; return Array.from({length:n}, rd); }
+    if (b === 0xdc) { const n=dv.getUint16(o);o+=2; return Array.from({length:n}, rd); }
+    if (b === 0xdd) { const n=dv.getUint32(o);o+=4; return Array.from({length:n}, rd); }
+    if (b === 0xc2) return false;
+    if (b === 0xc3) return true;
+    if (b === 0xc0) return null;
+    if (b === 0xcc) return u8[o++];
+    if (b === 0xcd) { const v=dv.getUint16(o);o+=2;return v; }
+    if (b === 0xce) { const v=dv.getUint32(o);o+=4;return v; }
+    if (b === 0xcf) { const hi=dv.getUint32(o);o+=4;const lo=dv.getUint32(o);o+=4;return hi*0x100000000+lo; }
+    if (b === 0xd0) { const v=dv.getInt8(o);o++;return v; }
+    if (b === 0xd1) { const v=dv.getInt16(o);o+=2;return v; }
+    if (b === 0xd2) { const v=dv.getInt32(o);o+=4;return v; }
+    if (b === 0xd3) { const hi=dv.getInt32(o);o+=4;const lo=dv.getUint32(o);o+=4;return hi*0x100000000+lo; }
+    if ((b & 0xe0) === 0xe0) return b - 256;
+    if ((b & 0xe0) === 0xa0) { const n=b&0x1f;o+=n;return ''; }
+    if (b === 0xd9) { const n=u8[o++];o+=n;return ''; }
+    if (b === 0xda) { const n=dv.getUint16(o);o+=2;o+=n;return ''; }
+    if (b === 0xdb) { const n=dv.getUint32(o);o+=4;o+=n;return ''; }
+    if ((b & 0xf0) === 0x80) { const n=b&0x0f;const m={};for(let i=0;i<n;i++){const k=rd();m[k]=rd();}return m; }
+    if (b === 0xde) { const n=dv.getUint16(o);o+=2;const m={};for(let i=0;i<n;i++){const k=rd();m[k]=rd();}return m; }
+    if (b === 0xca) { const v=dv.getFloat32(o);o+=4;return v; }
+    if (b === 0xcb) { const v=dv.getFloat64(o);o+=8;return v; }
+    return null;
+  }
+  return rd();
+}
+
+// ── NT4 Client ────────────────────────────────────────────────────────────────
+
+class NT4Client {
+  constructor(host) {
+    this.host      = host;
+    this.ws        = null;
+    this.idToName  = {};
+    this.pubUids   = {};
+    this.callbacks = {};
+    this.nextSub   = 1;
+    this.nextPub   = 1;
+    this.onConnect    = null;
+    this.onDisconnect = null;
+  }
+
+  connect() {
+    const url = `ws://${this.host}:5810/nt/ReactorTracker`;
+    this.ws = new WebSocket(url, ['v4.1.networktables.first.wpi.edu', 'v4.0.networktables.first.wpi.edu']);
+    this.ws.binaryType = 'arraybuffer';
+    this.ws.onopen    = () => {
+      this.onConnect?.();
+      this._send([{
+        method: 'subscribe',
+        params: {
+          topics: ['/ReactorTracker/Tier1', '/ReactorTracker/Tier2', '/ReactorTracker/Tier3'],
+          subuid: this.nextSub++,
+          options: { all: false, topicsonly: false }
+        }
+      }]);
+      this._send([{
+        method: 'subscribe',
+        params: {
+          topics: ['/ReactorTracker/LastScored'],
+          subuid: this.nextSub++,
+          options: { all: true, topicsonly: false }
+        }
+      }]);
+    };
+    this.ws.onclose = () => { this.ws = null; this.onDisconnect?.(); };
+    this.ws.onerror = () => { this.ws?.close(); };
+    this.ws.onmessage = (e) => this._onMsg(e);
+  }
+
+  disconnect() {
+    this.ws?.close();
+    this.ws = null; this.idToName = {}; this.pubUids = {};
+  }
+
+  subscribe(name, cb) { this.callbacks[name] = cb; }
+
+  publish(name) {
+    if (this.pubUids[name]) return;
+    const uid = this.nextPub++;
+    this.pubUids[name] = uid;
+    this._send([{ method: 'publish', params: { name, pubuid: uid, type: 'boolean[]', properties: {} } }]);
+  }
+
+  setValue(name, value) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    const uid = this.pubUids[name];
+    if (!uid) return;
+    this.ws.send(mpEncode([uid, Date.now() * 1000, 16, value]));
+  }
+
+  _send(msgs) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN)
+      this.ws.send(JSON.stringify(msgs));
+  }
+
+  _onMsg(e) {
+    if (typeof e.data === 'string') {
+      for (const msg of JSON.parse(e.data))
+        if (msg.method === 'announce')
+          this.idToName[msg.params.id] = msg.params.name;
+      return;
+    }
+    let d;
+    try { d = mpDecode(new Uint8Array(e.data)); } catch { return; }
+    if (!Array.isArray(d) || d.length < 4) return;
+    const [id, , , val] = d;
+    if (id < 0 || id > 0x7fffffff) return;
+    const name = this.idToName[id];
+    if (name && this.callbacks[name]) this.callbacks[name](val);
+  }
+}
+
+// ── Reactor Geometry ──────────────────────────────────────────────────────────
+
+const NS  = 'http://www.w3.org/2000/svg';
+const svg = document.getElementById('reactor');
+const C   = 150;
+
+// All distances from SVG center, in px
+// Scaled from game dimensions (144 / 104 / 64 / 24 in)
+const TIER_OUTER = [140, 104, 68];
+const TIER_INNER = [104,  68, 28];
+const PPS        = [5, 4, 3];
+const TIER_SIZES = [20, 16, 12];
+const POCKET_R   = 8;
+
+// Tier backgrounds — drawn largest first so smaller ones sit on top
+const TIER_FILLS = ['#3a1212', '#461616', '#521a1a'];
+for (let ti = 0; ti < 3; ti++) {
+  const o = TIER_OUTER[ti];
+  const r = document.createElementNS(NS, 'rect');
+  r.setAttribute('x', C - o); r.setAttribute('y', C - o);
+  r.setAttribute('width', o * 2); r.setAttribute('height', o * 2);
+  r.setAttribute('fill', TIER_FILLS[ti]);
+  r.setAttribute('stroke', '#1e0808'); r.setAttribute('stroke-width', '2');
+  svg.appendChild(r);
+}
+
+// Core deck
+const co = TIER_INNER[2];
+const coreR = document.createElementNS(NS, 'rect');
+coreR.setAttribute('x', C - co); coreR.setAttribute('y', C - co);
+coreR.setAttribute('width', co * 2); coreR.setAttribute('height', co * 2);
+coreR.setAttribute('fill', '#3d2800');
+coreR.setAttribute('stroke', '#6b4700'); coreR.setAttribute('stroke-width', '2');
+svg.appendChild(coreR);
+
+// Core sockets (2×2 grid)
+for (const [ox, oy] of [[-9,-9],[9,-9],[-9,9],[9,9]]) {
+  const sc = document.createElementNS(NS, 'circle');
+  sc.setAttribute('cx', C + ox); sc.setAttribute('cy', C + oy);
+  sc.setAttribute('r', '7');
+  sc.setAttribute('fill', '#120800'); sc.setAttribute('stroke', '#5a3a00');
+  sc.setAttribute('stroke-width', '1');
+  svg.appendChild(sc);
+}
+
+// ── Pockets ───────────────────────────────────────────────────────────────────
+
+const state = [
+  new Array(20).fill(false),
+  new Array(16).fill(false),
+  new Array(12).fill(false),
+];
+// Pockets the GUI has explicitly unchecked — robot array publishes won't re-add these
+// (cleared only by a fresh LastScored event or by reset)
+const guiRemovals = [
+  new Array(20).fill(false),
+  new Array(16).fill(false),
+  new Array(12).fill(false),
+];
+
+for (let ti = 0; ti < 3; ti++) {
+  const outer = TIER_OUTER[ti];
+  const inner = TIER_INNER[ti];
+  const rc    = (outer + inner) / 2;   // ring center depth from SVG center
+  const fh    = ti === 2 ? 42 : outer; // tier 3: cluster toward face center
+  const n     = PPS[ti];
+  const sp    = (fh * 2) / (n + 1);   // even spacing, excluding corners
+
+  for (let face = 0; face < 4; face++) {
+    for (let p = 0; p < n; p++) {
+      const idx = face * n + p;
+      const off = -fh + sp * (p + 1);
+
+      let px, py;
+      if (face === 0) { px = C + off;  py = C - rc; }   // top:    left  → right
+      if (face === 1) { px = C + rc;   py = C + off; }   // right:  top   → bottom
+      if (face === 2) { px = C - off;  py = C + rc;  }   // bottom: right → left
+      if (face === 3) { px = C - rc;   py = C - off; }   // left:   bottom → top
+
+      const circle = document.createElementNS(NS, 'circle');
+      circle.setAttribute('cx', px.toFixed(1));
+      circle.setAttribute('cy', py.toFixed(1));
+      circle.setAttribute('r', POCKET_R);
+      circle.classList.add('pocket');
+      circle.id = `t${ti + 1}p${idx}`;
+      circle.addEventListener('click', () => togglePocket(ti, idx));
+      svg.appendChild(circle);
+    }
+  }
+}
+
+function updatePocket(ti, idx) {
+  const el = document.getElementById(`t${ti + 1}p${idx}`);
+  if (el) el.classList.toggle('scored', state[ti][idx]);
+}
+
+function updateAll() {
+  for (let ti = 0; ti < 3; ti++)
+    for (let idx = 0; idx < TIER_SIZES[ti]; idx++)
+      updatePocket(ti, idx);
+}
+
+function togglePocket(ti, idx) {
+  state[ti][idx] = !state[ti][idx];
+  guiRemovals[ti][idx] = !state[ti][idx]; // mark removal if unchecked, clear if checked
+  updatePocket(ti, idx);
+  publishTier(ti);
+}
+
+function applyScore(ti, idx) {
+  if (ti < 0 || ti > 2 || idx < 0 || idx >= TIER_SIZES[ti]) return;
+  guiRemovals[ti][idx] = false; // explicit robot score overrides any GUI removal
+  state[ti][idx] = true;
+  updatePocket(ti, idx);
+}
+
+// ── Connection ────────────────────────────────────────────────────────────────
+
+let nt = null, connected = false;
+const dot = document.getElementById('dot');
+
+function publishTier(ti) {
+  if (!nt || !connected) return;
+  nt.setValue(`/ReactorTracker/Tier${ti + 1}`, state[ti]);
+}
+
+function connectTo(host) {
+  if (nt) { nt.onDisconnect = null; nt.disconnect(); nt = null; connected = false; }
+  dot.className = '';
+
+  nt = new NT4Client(host);
+
+  nt.onConnect = () => {
+    connected = true;
+    dot.className = 'on';
+    for (let i = 0; i < 3; i++) {
+      const ti   = i;
+      const name = `/ReactorTracker/Tier${ti + 1}`;
+      nt.subscribe(name, (val) => {
+        if (!Array.isArray(val)) return;
+        // Robot only ever adds scored pockets; never let it set a pocket to false.
+        // guiRemovals blocks robot from re-adding pockets the user manually unchecked.
+        const incoming = val.map(Boolean);
+        for (let j = 0; j < TIER_SIZES[ti]; j++) {
+          if (incoming[j] && !guiRemovals[ti][j] && !state[ti][j]) {
+            state[ti][j] = true;
+            updatePocket(ti, j);
+          }
+        }
+      });
+      nt.publish(name);
+    }
+
+    // Every robot trigger press fires a LastScored event — apply it directly regardless
+    // of any manual GUI removals, so the robot can always rescore any pocket.
+    nt.subscribe('/ReactorTracker/LastScored', (val) => {
+      if (typeof val !== 'number' || val < 0) return;
+      applyScore(Math.floor(val / 100), val % 100);
+    });
+  };
+
+  nt.onDisconnect = () => {
+    connected = false;
+    nt = null;
+    dot.className = 'err';
+  };
+
+  nt.connect();
+}
+
+document.getElementById('btn-connect').addEventListener('click', () => {
+  const ip = document.getElementById('ip').value.trim();
+  if (ip) connectTo(ip);
+});
+
+document.getElementById('btn-local').addEventListener('click', () => {
+  document.getElementById('ip').value = 'localhost';
+  connectTo('localhost');
+});
+
+document.getElementById('ip').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') document.getElementById('btn-connect').click();
+});
+
+document.getElementById('btn-reset').addEventListener('click', () => {
+  for (let i = 0; i < 3; i++) {
+    state[i] = new Array(TIER_SIZES[i]).fill(false);
+    guiRemovals[i] = new Array(TIER_SIZES[i]).fill(false);
+    for (let idx = 0; idx < TIER_SIZES[i]; idx++) updatePocket(i, idx);
+    publishTier(i);
+  }
+});
+
+updateAll();
+</script>
+</body>
+</html>

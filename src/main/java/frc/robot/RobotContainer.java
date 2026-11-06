@@ -18,13 +18,16 @@ import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine;
 import frc.robot.commands.DriveCommands;
 import frc.robot.constants.Constants;
+import frc.robot.constants.FieldConstants;
 import frc.robot.subsystems.drive.Drive;
+import frc.robot.subsystems.drive.Drive.DriveState;
 import frc.robot.subsystems.drive.GyroIO;
 import frc.robot.subsystems.drive.GyroIOPigeon2;
 import frc.robot.subsystems.drive.ModuleIO;
 import frc.robot.subsystems.drive.ModuleIOSim;
 import frc.robot.subsystems.drive.ModuleIOTalonFX;
 import frc.robot.subsystems.drive.TunerConstants;
+import java.util.Set;
 import org.littletonrobotics.junction.networktables.LoggedDashboardChooser;
 
 /**
@@ -37,8 +40,15 @@ public class RobotContainer {
   // Subsystems
   private final Drive drive;
 
+  // Reactor Scoring Tracking
+  public final ReactorTracker reactorTracker = new ReactorTracker();
+
+  // Tracks which horizontal line index the robot is targeting (0 = L1_1, 4 = L1_5)
+  private int alignmentIndex = 0;
+
   // Controller
-  private final CommandXboxController controller = new CommandXboxController(0);
+  private final CommandXboxController driveController = new CommandXboxController(0);
+  private final CommandXboxController opController = new CommandXboxController(1);
 
   // Dashboard inputs
   private final LoggedDashboardChooser<Command> autoChooser;
@@ -57,24 +67,6 @@ public class RobotContainer {
                 new ModuleIOTalonFX(TunerConstants.FrontRight),
                 new ModuleIOTalonFX(TunerConstants.BackLeft),
                 new ModuleIOTalonFX(TunerConstants.BackRight));
-
-        // The ModuleIOTalonFXS implementation provides an example implementation for
-        // TalonFXS controller connected to a CANdi with a PWM encoder. The
-        // implementations
-        // of ModuleIOTalonFX, ModuleIOTalonFXS, and ModuleIOSpark (from the Spark
-        // swerve
-        // template) can be freely intermixed to support alternative hardware
-        // arrangements.
-        // Please see the AdvantageKit template documentation for more information:
-        // https://docs.advantagekit.org/getting-started/template-projects/talonfx-swerve-template#custom-module-implementations
-        //
-        // drive =
-        // new Drive(
-        // new GyroIOPigeon2(),
-        // new ModuleIOTalonFXS(TunerConstants.FrontLeft),
-        // new ModuleIOTalonFXS(TunerConstants.FrontRight),
-        // new ModuleIOTalonFXS(TunerConstants.BackLeft),
-        // new ModuleIOTalonFXS(TunerConstants.BackRight));
         break;
 
       case SIM:
@@ -130,29 +122,22 @@ public class RobotContainer {
    * edu.wpi.first.wpilibj2.command.button.JoystickButton}.
    */
   private void configureButtonBindings() {
-    // Default command, normal field-relative drive
+
+    Commands.run(reactorTracker::update).schedule();
+
+    drive.setDriveState(DriveState.DRIVING);
+
+    // Default command, normal field-relative drive (with auto x-lock)
     drive.setDefaultCommand(
-        DriveCommands.joystickDrive(
-            drive,
-            () -> -controller.getLeftY(),
-            () -> -controller.getLeftX(),
-            () -> -controller.getRightX()));
-
-    // Lock to 0° when A button is held
-    controller
-        .a()
-        .whileTrue(
-            DriveCommands.joystickDriveAtAngle(
+        DriveCommands.joystickDriveXLock(
                 drive,
-                () -> -controller.getLeftY(),
-                () -> -controller.getLeftX(),
-                () -> Rotation2d.kZero));
-
-    // Switch to X pattern when X button is pressed
-    controller.x().onTrue(Commands.runOnce(drive::stopWithX, drive));
+                () -> -driveController.getLeftY(),
+                () -> -driveController.getLeftX(),
+                () -> -driveController.getRightX())
+            .beforeStarting(() -> drive.setDriveState(DriveState.DRIVING)));
 
     // Reset gyro to 0° when B button is pressed
-    controller
+    driveController
         .b()
         .onTrue(
             Commands.runOnce(
@@ -161,6 +146,65 @@ public class RobotContainer {
                             new Pose2d(drive.getPose().getTranslation(), Rotation2d.kZero)),
                     drive)
                 .ignoringDisable(true));
+
+    driveController
+        .a()
+        .onTrue(
+            Commands.defer(
+                () ->
+                    DriveCommands.driveToPosition(
+                            drive,
+                            new Pose2d(
+                                FieldConstants.LinesVertical.reactorOuterEdge - 0.5,
+                                FieldConstants.LinesHorizontal.horizontalReactorL1[alignmentIndex],
+                                Rotation2d.k180deg))
+                        .beforeStarting(() -> drive.setDriveState(DriveState.ALIGN_REACTOR))
+                        .andThen(() -> drive.setDriveState(DriveState.ALIGNED))
+                        .andThen(Commands.idle(drive).until(this::joystickMoved)),
+                Set.of(drive)));
+
+    driveController
+        .a()
+        .onFalse(
+            Commands.runOnce(
+                () -> {
+                  if (drive.getDriveState() == DriveState.ALIGN_REACTOR) {
+                    Command current = drive.getCurrentCommand();
+                    if (current != null) current.cancel();
+                  }
+                }));
+
+    driveController
+        .rightBumper()
+        .onTrue(
+            Commands.runOnce(
+                () -> {
+                  alignmentIndex =
+                      Math.min(
+                          alignmentIndex + 1,
+                          FieldConstants.LinesHorizontal.horizontalReactorL1.length - 1);
+                  if (drive.getDriveState() == DriveState.ALIGNED) {
+                    Command current = drive.getCurrentCommand();
+                    if (current != null) current.cancel();
+                  }
+                }));
+
+    driveController
+        .leftBumper()
+        .onTrue(
+            Commands.runOnce(
+                () -> {
+                  alignmentIndex = Math.max(alignmentIndex - 1, 0);
+                  if (drive.getDriveState() == DriveState.ALIGNED) {
+                    Command current = drive.getCurrentCommand();
+                    if (current != null) current.cancel();
+                  }
+                }));
+
+    driveController
+        .rightTrigger()
+        .and(() -> drive.getDriveState() == DriveState.ALIGNED)
+        .onTrue(Commands.runOnce(() -> reactorTracker.markScored(1, 19 - alignmentIndex)));
   }
 
   /**
@@ -170,5 +214,14 @@ public class RobotContainer {
    */
   public Command getAutonomousCommand() {
     return autoChooser.get();
+  }
+
+  public int getAlignmentIndex() {
+    return alignmentIndex;
+  }
+
+  private boolean joystickMoved() {
+    return Math.hypot(driveController.getLeftX(), driveController.getLeftY()) > 0.1
+        || Math.abs(driveController.getRightX()) > 0.1;
   }
 }
