@@ -119,6 +119,7 @@ public class RobotContainer {
     autoChooser.addOption(
         "Drive SysId (Dynamic Reverse)", drive.sysIdDynamic(SysIdRoutine.Direction.kReverse));
 
+    LiveConstants.drive = drive;
     // Configure the button bindings
     configureButtonBindings();
   }
@@ -170,5 +171,23 @@ public class RobotContainer {
    */
   public Command getAutonomousCommand() {
     return autoChooser.get();
+  }
+
+
+  public class LiveConstants
+  {
+    public static Drive drive;
+
+    public enum EndEffectorState
+    {
+        IDLE,
+        PICKUP,
+        HELD,
+        REVERSE,
+        SCORE
+    }
+
+    public static EndEffectorState endEffectorState;
+
   }
 }
