@@ -173,21 +173,17 @@ public class RobotContainer {
     return autoChooser.get();
   }
 
-
-  public class LiveConstants
-  {
+  public class LiveConstants {
     public static Drive drive;
 
-    public enum EndEffectorState
-    {
-        IDLE,
-        PICKUP,
-        HELD,
-        REVERSE,
-        SCORE
+    public enum EndEffectorState {
+      IDLE,
+      PICKUP,
+      HELD,
+      REVERSE,
+      SCORE
     }
 
     public static EndEffectorState endEffectorState;
-
   }
 }
