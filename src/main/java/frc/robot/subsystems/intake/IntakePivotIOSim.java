@@ -18,6 +18,7 @@ public class IntakePivotIOSim implements IntakePivotIO {
             configuration.motorType());
         kLoopPeriodSec = loopPeriodSec;
     }
+
     @Override
     public void updateInputs(IntakePivotIOInputs inputs) {
         pivotMotor.update(kLoopPeriodSec);
@@ -28,19 +29,23 @@ public class IntakePivotIOSim implements IntakePivotIO {
         inputs.statorCurrentAmps = 0.0;
         inputs.temperatureCelsius = 0.0;
     }
+
     @Override
     public void setVoltage(double volts) {
         appliedVoltage = MathUtil.clamp(volts, -12.0, 12.0);
         pivotMotor.setInputVoltage(appliedVoltage);
     }
+
     @Override
     public void setPosition(Rotation2d goalPosition) {
         pivotMotor.setAngle(goalPosition.getRadians());
     }
+
     @Override
     public void stop() {
         setVoltage(0.0);
     }
+    
     @Override
     public Angle getPosition() {
         return pivotMotor.getAngularPosition();

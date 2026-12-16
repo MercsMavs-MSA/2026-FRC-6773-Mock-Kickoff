@@ -95,6 +95,7 @@ public class IntakePivotIOTalonFX implements IntakePivotIO{
         pivotMotor.optimizeBusUtilization(0.0, 1.0);
         pivotMotor.getConfigurator().apply(motorConfiguration, 1);
     }
+
     public IntakePivotIOTalonFX(
         PivotHardware hardware,
         PivotGains gains,
@@ -102,6 +103,7 @@ public class IntakePivotIOTalonFX implements IntakePivotIO{
         double statusSignalUpdateFrequency) {
         this("rio", hardware, gains, configuration, statusSignalUpdateFrequency);
     }
+
     @Override
     public void updateInputs(IntakePivotIOInputs inputs) {
         inputs.isMotorConnected =
@@ -122,18 +124,22 @@ public class IntakePivotIOTalonFX implements IntakePivotIO{
         inputs.statorCurrentAmps = statorCurrentAmps.getValueAsDouble();
         inputs.temperatureCelsius = temperatureCelsius.getValueAsDouble();
     }
+
     @Override
     public void setVoltage(double voltage) {
         pivotMotor.setControl(voltageControl.withOutput(voltage));
     }
+
     @Override
     public void setPosition(Rotation2d position) {
         pivotMotor.setControl(positionControl.withPosition(position.getRotations()));
     }
+
     @Override
     public void stop() {
         pivotMotor.setControl(new NeutralOut());
     }
+
     @Override
     public void setBrakeMode(boolean enableBrake) {
         NeutralModeValue newMode = enableBrake ? NeutralModeValue.Brake : NeutralModeValue.Coast;
@@ -142,6 +148,7 @@ public class IntakePivotIOTalonFX implements IntakePivotIO{
         currentMode = newMode;
         }
     }
+    
     @Override
     public Angle getPosition() {
         return pivotMotor.getPosition().getValue();

@@ -4,11 +4,9 @@ import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.units.measure.Angle;
 import org.littletonrobotics.junction.AutoLog;
 
-public interface IntakePivotIO 
-{
+public interface IntakePivotIO {
     @AutoLog
-    public static class IntakePivotIOInputs 
-    {
+    public static class IntakePivotIOInputs {
         public double velocityRotPerSec = 0.0;
         public boolean isMotorConnected = false;
         public Rotation2d position = Rotation2d.kZero;
