@@ -22,7 +22,7 @@ public class IntakeRollerIOSim implements IntakeRollerIO {
             configuration.motorType());
     kLoopPeriodSec = loopPeriodSec;
   }
-  
+
   @Override
   public void updateInputs(IntakeRollerIOInputs inputs) {
     rollerMotor.update(kLoopPeriodSec);

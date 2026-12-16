@@ -38,7 +38,7 @@ public class IntakeRollerIOTalonFX implements IntakeRollerIO {
     rightRollerMotor = new TalonFX(hardware.rightRollerID(), canbus);
 
     leftRollerMotor.setControl(new Follower(hardware.rightRollerID(), MotorAlignmentValue.Opposed));
-    
+
     motorConfiguration.CurrentLimits.SupplyCurrentLimitEnable =
         configuration.enableSupplyCurrentLimit();
     motorConfiguration.CurrentLimits.SupplyCurrentLimit = configuration.supplyCurrentLimitAmps();

@@ -12,7 +12,7 @@ public interface IntakeRollerIO {
     public double statorCurrentAmps = 0.0;
     public double temperatureCelsius = 0.0;
   }
-  
+
   /*** @param inputs ***/
   public default void updateInputs(IntakeRollerIOInputs inputs) {}
 
