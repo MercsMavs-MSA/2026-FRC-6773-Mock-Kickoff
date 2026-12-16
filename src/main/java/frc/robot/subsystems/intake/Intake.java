@@ -17,6 +17,8 @@ import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.networktables.LoggedNetworkBoolean;
 import org.littletonrobotics.junction.networktables.LoggedNetworkNumber;
 
+//multiple errors regarding autolog- how to solve?
+
 public class Intake extends SubsystemBase{
     public enum IntakeState {
         STOWED(() -> Rotation2d.fromRotations(0.0), 0),
