@@ -83,7 +83,7 @@ public class Intake extends SubsystemBase{
                 pivotGoal = intakeState.getPivotPos();
                 break;
             default:
-                pivotGoal = IntakeState.IDLE.getPivotPos();
+                pivotGoal = IntakeState.DEPLOYED.getPivotPos();
                 break;
         }
     }
