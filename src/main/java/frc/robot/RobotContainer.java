@@ -25,6 +25,11 @@ import frc.robot.subsystems.drive.ModuleIO;
 import frc.robot.subsystems.drive.ModuleIOSim;
 import frc.robot.subsystems.drive.ModuleIOTalonFX;
 import frc.robot.subsystems.drive.TunerConstants;
+import frc.robot.subsystems.elevator.Elevator;
+import frc.robot.subsystems.elevator.ElevatorConstants;
+import frc.robot.subsystems.elevator.ElevatorIO;
+import frc.robot.subsystems.elevator.ElevatorIOSim;
+import frc.robot.subsystems.elevator.ElevatorIOTalonFX;
 import org.littletonrobotics.junction.networktables.LoggedDashboardChooser;
 
 /**
@@ -36,9 +41,11 @@ import org.littletonrobotics.junction.networktables.LoggedDashboardChooser;
 public class RobotContainer {
   // Subsystems
   private final Drive drive;
+  private final Elevator elevator;
 
   // Controller
-  private final CommandXboxController controller = new CommandXboxController(0);
+  private final CommandXboxController controller = new CommandXboxController(1);
+  private final CommandXboxController operatorController = new CommandXboxController(0);
 
   // Dashboard inputs
   private final LoggedDashboardChooser<Command> autoChooser;
@@ -57,6 +64,8 @@ public class RobotContainer {
                 new ModuleIOTalonFX(TunerConstants.FrontRight),
                 new ModuleIOTalonFX(TunerConstants.BackLeft),
                 new ModuleIOTalonFX(TunerConstants.BackRight));
+
+        elevator = new Elevator(new ElevatorIOTalonFX(ElevatorConstants.hardware));
 
         // The ModuleIOTalonFXS implementation provides an example implementation for
         // TalonFXS controller connected to a CANdi with a PWM encoder. The
@@ -86,6 +95,8 @@ public class RobotContainer {
                 new ModuleIOSim(TunerConstants.FrontRight),
                 new ModuleIOSim(TunerConstants.BackLeft),
                 new ModuleIOSim(TunerConstants.BackRight));
+
+        elevator = new Elevator(new ElevatorIOSim());
         break;
 
       default:
@@ -97,6 +108,8 @@ public class RobotContainer {
                 new ModuleIO() {},
                 new ModuleIO() {},
                 new ModuleIO() {});
+
+        elevator = new Elevator(new ElevatorIO() {});
         break;
     }
 
@@ -131,6 +144,25 @@ public class RobotContainer {
    * edu.wpi.first.wpilibj2.command.button.JoystickButton}.
    */
   private void configureButtonBindings() {
+
+    operatorController
+        .rightTrigger()
+        .onTrue(
+            Commands.runOnce(
+                () -> {
+                  LiveConstants.dpadUp = true;
+                  elevator.setState(Elevator.ElevatorState.MANUAL);
+                }))
+        .onFalse(Commands.runOnce(() -> LiveConstants.dpadUp = false));
+
+    operatorController.a().onTrue(elevator.setStateCommand(Elevator.ElevatorState.STOWED));
+    operatorController.b().onTrue(elevator.setStateCommand(Elevator.ElevatorState.L1));
+    operatorController.x().onTrue(elevator.setStateCommand(Elevator.ElevatorState.L2));
+    operatorController.y().onTrue(elevator.setStateCommand(Elevator.ElevatorState.L3));
+    operatorController
+        .rightBumper()
+        .onTrue(elevator.setStateCommand(Elevator.ElevatorState.STELLAR));
+
     // Default command, normal field-relative drive
     drive.setDefaultCommand(
         DriveCommands.joystickDrive(
@@ -173,21 +205,20 @@ public class RobotContainer {
     return autoChooser.get();
   }
 
-
-  public class LiveConstants
-  {
+  public class LiveConstants {
     public static Drive drive;
 
-    public enum EndEffectorState
-    {
-        IDLE,
-        PICKUP,
-        HELD,
-        REVERSE,
-        SCORE
+    public static boolean dpadUp;
+    public static boolean dpadDown;
+
+    public enum EndEffectorState {
+      IDLE,
+      PICKUP,
+      HELD,
+      REVERSE,
+      SCORE
     }
 
     public static EndEffectorState endEffectorState;
-
   }
 }
